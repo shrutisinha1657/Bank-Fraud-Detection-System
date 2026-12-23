@@ -5,15 +5,15 @@ import joblib
 
 from database.db import create_table, save_transaction
 
-# Create database table
-create_table()
-
-# Page configuration
+# Page configuration must come first
 st.set_page_config(
     page_title="Fraud Detection",
     page_icon="🔍",
     layout="wide"
 )
+
+# Create database table
+create_table()
 
 # Page heading
 st.title("🔍 Individual Fraud Detection")
@@ -21,6 +21,10 @@ st.title("🔍 Individual Fraud Detection")
 st.write("Enter transaction details to analyse a transaction.")
 
 st.info("This demonstration uses a synthetic transaction dataset.")
+
+# Keep prediction available across reruns
+if "prediction_result" not in st.session_state:
+    st.session_state.prediction_result = None
 
 # Transaction form
 with st.form("transaction_form"):
@@ -75,7 +79,7 @@ with st.form("transaction_form"):
     submitted = st.form_submit_button("Analyse Transaction")
 
 
-# Prediction
+# Generate prediction only after submission
 if submitted:
 
     artifact = joblib.load("models/bank_fraud_model.pkl")
@@ -104,29 +108,12 @@ if submitted:
 
     probability = model.predict_proba(input_data)[0][1]
 
-    # Display prediction
-    st.divider()
-    st.subheader("Prediction Result")
-
-    st.metric(
-        "Estimated Fraud Score",
-        f"{probability * 100:.2f}%"
-    )
-
-    st.progress(float(probability))
-
-    st.caption(
-        f"Decision threshold: {threshold * 100:.0f}%"
-    )
-
     if probability >= threshold:
         prediction = "Potentially Fraudulent"
-        st.error("⚠️ Potentially fraudulent transaction")
     else:
         prediction = "Genuine"
-        st.success("✅ Transaction classified as genuine")
 
-    # Save prediction in database
+    # Save transaction
     save_transaction(
         step,
         amount,
@@ -135,7 +122,42 @@ if submitted:
         prediction
     )
 
-    st.success("Transaction saved successfully in database!")
+    # Store result in session state
+    st.session_state.prediction_result = {
+        "probability": float(probability),
+        "threshold": float(threshold),
+        "prediction": prediction
+    }
+
+    st.session_state.transaction_saved = True
+
+
+# Display stored prediction
+if st.session_state.prediction_result is not None:
+
+    result = st.session_state.prediction_result
+
+    st.divider()
+    st.subheader("Prediction Result")
+
+    st.metric(
+        "Estimated Fraud Score",
+        f"{result['probability'] * 100:.2f}%"
+    )
+
+    st.progress(result["probability"])
+
+    st.caption(
+        f"Decision threshold: {result['threshold'] * 100:.0f}%"
+    )
+
+    if result["prediction"] == "Potentially Fraudulent":
+        st.error("⚠️ Potentially fraudulent transaction")
+    else:
+        st.success("✅ Transaction classified as genuine")
+
+    if st.session_state.get("transaction_saved", False):
+        st.success("Transaction saved successfully in database!")
 
     st.caption(
         "This is a model estimate based on synthetic data, "
